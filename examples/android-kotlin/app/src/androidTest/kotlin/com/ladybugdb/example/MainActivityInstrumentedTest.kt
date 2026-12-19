@@ -13,7 +13,7 @@ class MainActivityInstrumentedTest {
     fun kotlinApiCanCreateConfigOnAndroid() {
         val config = exampleConfig()
 
-        assertEquals(2, config.maxNumThreads)
+        assertEquals(2L, config.maxNumThreads)
         assertEquals(true, config.enableDefaultHashIndex)
     }
 

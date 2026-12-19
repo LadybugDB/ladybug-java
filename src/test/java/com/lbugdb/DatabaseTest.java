@@ -73,6 +73,37 @@ public class DatabaseTest extends TestBase {
     }
 
     @Test
+    void DBCreationWithSystemConfig() {
+        String dbPath = tempDir.resolve("db6.lbdb").toString();
+        SystemConfig config = new SystemConfig();
+        config.autoCheckpoint = false;
+        config.checkpointThreshold = 4321L;
+        try (Database database = new Database(dbPath, config)) {
+            Connection conn = new Connection(database);
+            QueryResult result = conn.query("CALL current_setting('auto_checkpoint') RETURN *");
+            assertEquals(result.getNext().getValue(0).toString(), "False");
+            result = conn.query("CALL current_setting('checkpoint_threshold') RETURN *");
+            assertEquals(result.getNext().getValue(0).toString(), "4321");
+            conn.close();
+        } catch (Exception e) {
+            fail("DBCreationWithSystemConfig failed: " + e.getMessage());
+        }
+    }
+
+    @Test
+    void DBCreationWithDefaultSystemConfig() {
+        String dbPath = tempDir.resolve("db7.lbdb").toString();
+        try (Database database = new Database(dbPath, new SystemConfig())) {
+            Connection conn = new Connection(database);
+            QueryResult result = conn.query("CALL current_setting('checkpoint_threshold') RETURN *");
+            assertTrue(Long.parseLong(result.getNext().getValue(0).toString()) > 0);
+            conn.close();
+        } catch (Exception e) {
+            fail("DBCreationWithDefaultSystemConfig failed: " + e.getMessage());
+        }
+    }
+
+    @Test
     void DBCreationAndDestroyWithPathOnly() {
         String dbPath = "";
         try {

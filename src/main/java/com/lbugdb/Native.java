@@ -74,12 +74,25 @@ public class Native {
 
     // Database
     //
+    // Legacy entry points kept for compatibility with native libraries built
+    // before engine-controlled SystemConfig defaults.
+    protected static native long lbugDatabaseInit(String databasePath, long bufferPoolSize,
+            boolean enableCompression, boolean readOnly, long maxDbSize, boolean autoCheckpoint,
+            long checkpointThreshold, boolean throwOnWalReplayFailure, boolean enableChecksums);
+
+    protected static native long lbugDatabaseInitExtended(String databasePath, long bufferPoolSize,
+            long maxNumThreads,
+            boolean enableCompression, boolean readOnly, long maxDbSize, boolean autoCheckpoint,
+            long checkpointThreshold, boolean throwOnWalReplayFailure, boolean enableChecksums,
+            boolean enableMultiWrites, boolean enableDefaultHashIndex);
+
     // All settings are boxed: null means "use the engine default" and only
     // non-null values override the engine configuration.
-    protected static native long lbugDatabaseInitExtended(String databasePath, Long bufferPoolSize,
-            Long maxNumThreads, Boolean enableCompression, Boolean readOnly, Long maxDbSize,
-            Boolean autoCheckpoint, Long checkpointThreshold, Boolean throwOnWalReplayFailure,
-            Boolean enableChecksums, Boolean enableMultiWrites, Boolean enableDefaultHashIndex);
+    protected static native long lbugDatabaseInitWithConfig(String databasePath,
+            Long bufferPoolSize, Long maxNumThreads, Boolean enableCompression, Boolean readOnly,
+            Long maxDbSize, Boolean autoCheckpoint, Long checkpointThreshold,
+            Boolean throwOnWalReplayFailure, Boolean enableChecksums, Boolean enableMultiWrites,
+            Boolean enableDefaultHashIndex);
 
     protected static native void lbugDatabaseDestroy(Database db);
 
