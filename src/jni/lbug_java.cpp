@@ -581,13 +581,64 @@ JNIEXPORT void JNICALL Java_com_ladybugdb_Native_lbugNativeReloadLibrary(JNIEnv*
     }
 }
 
+namespace {
+
+// Boxed Java settings: null means "keep the engine default". The config
+// below already starts from lbug_default_system_config(), so nulls are simply
+// skipped.
+bool unboxBoolean(JNIEnv* env, jobject boxed, bool& out) {
+    if (boxed == nullptr) {
+        return false;
+    }
+    out = callBooleanMethodChecked(env, boxed, J_C_Boolean_M_booleanValue) == JNI_TRUE;
+    return true;
+}
+
+bool unboxLong(JNIEnv* env, jobject boxed, int64_t& out) {
+    if (boxed == nullptr) {
+        return false;
+    }
+    out = callLongMethodChecked(env, boxed, J_C_Long_M_longValue);
+    return true;
+}
+
+jlong initDatabase(JNIEnv* env, jstring databasePath, const lbug_system_config& systemConfig) {
+    const char* path = env->GetStringUTFChars(databasePath, JNI_FALSE);
+    try {
+        auto* db = new lbug_database();
+        auto state = lbug_database_init(path, systemConfig, db);
+        env->ReleaseStringUTFChars(databasePath, path);
+        if (state != LbugSuccess) {
+            delete db;
+            if (auto* errorMessage = lbug_get_last_error()) {
+                env->ThrowNew(J_C_Exception, errorMessage);
+                free(errorMessage);
+            } else {
+                env->ThrowNew(J_C_Exception, "Failed to initialize database");
+            }
+            return 0;
+        }
+        return static_cast<jlong>(reinterpret_cast<uint64_t>(db));
+    } catch (const Exception& e) {
+        env->ReleaseStringUTFChars(databasePath, path);
+        throwJNIException(env, e.what());
+    } catch (...) {
+        env->ReleaseStringUTFChars(databasePath, path);
+        throwJNIException(env, "Unknown Error");
+    }
+    return 0;
+}
+
+} // namespace
+
+// Legacy primitive entry points, kept so newer Java code can talk to native
+// libraries built before engine-controlled SystemConfig defaults.
 JNIEXPORT jlong JNICALL Java_com_ladybugdb_Native_lbugDatabaseInitExtended(JNIEnv* env, jclass,
     jstring databasePath, jlong bufferPoolSize, jlong maxNumThreads, jboolean enableCompression,
     jboolean readOnly, jlong maxDbSize, jboolean autoCheckpoint, jlong checkpointThreshold,
     jboolean throwOnWalReplayFailure, jboolean enableChecksums, jboolean enableMultiWrites,
     jboolean enableDefaultHashIndex) {
     try {
-        const char* path = env->GetStringUTFChars(databasePath, JNI_FALSE);
         auto systemConfig = lbug_default_system_config();
         if (bufferPoolSize != 0) {
             systemConfig.buffer_pool_size = static_cast<uint64_t>(bufferPoolSize);
@@ -600,12 +651,11 @@ JNIEXPORT jlong JNICALL Java_com_ladybugdb_Native_lbugDatabaseInitExtended(JNIEn
         if (maxDbSize != 0) {
             auto unsignedMaxDbSize = static_cast<uint64_t>(maxDbSize);
             if ((unsignedMaxDbSize & (unsignedMaxDbSize - 1)) != 0) {
-                env->ReleaseStringUTFChars(databasePath, path);
                 env->ThrowNew(J_C_Exception,
                     "Buffer manager exception: The given max db size should be a power of 2.");
                 return 0;
             }
-            systemConfig.max_db_size = static_cast<uint64_t>(maxDbSize);
+            systemConfig.max_db_size = unsignedMaxDbSize;
         }
         systemConfig.auto_checkpoint = autoCheckpoint;
         if (checkpointThreshold >= 0) {
@@ -615,25 +665,7 @@ JNIEXPORT jlong JNICALL Java_com_ladybugdb_Native_lbugDatabaseInitExtended(JNIEn
         systemConfig.enable_checksums = enableChecksums;
         systemConfig.enable_multi_writes = enableMultiWrites;
         systemConfig.enable_default_hash_index = enableDefaultHashIndex;
-        try {
-            auto* db = new lbug_database();
-            auto state = lbug_database_init(path, systemConfig, db);
-            env->ReleaseStringUTFChars(databasePath, path);
-            if (state != LbugSuccess) {
-                delete db;
-                if (auto* errorMessage = lbug_get_last_error()) {
-                    env->ThrowNew(J_C_Exception, errorMessage);
-                    free(errorMessage);
-                } else {
-                    env->ThrowNew(J_C_Exception, "Failed to initialize database");
-                }
-                return 0;
-            }
-            return static_cast<jlong>(reinterpret_cast<uint64_t>(db));
-        } catch (const Exception& e) {
-            env->ReleaseStringUTFChars(databasePath, path);
-            env->ThrowNew(J_C_Exception, e.what());
-        }
+        return initDatabase(env, databasePath, systemConfig);
     } catch (const Exception& e) {
         throwJNIException(env, e.what());
     } catch (...) {
@@ -649,6 +681,63 @@ JNIEXPORT jlong JNICALL Java_com_ladybugdb_Native_lbugDatabaseInit(JNIEnv* env, 
     return Java_com_ladybugdb_Native_lbugDatabaseInitExtended(env, clazz, databasePath,
         bufferPoolSize, 0, enableCompression, readOnly, maxDbSize, autoCheckpoint,
         checkpointThreshold, throwOnWalReplayFailure, enableChecksums, false, true);
+}
+
+JNIEXPORT jlong JNICALL Java_com_ladybugdb_Native_lbugDatabaseInitWithConfig(JNIEnv* env, jclass,
+    jstring databasePath, jobject bufferPoolSize, jobject maxNumThreads, jobject enableCompression,
+    jobject readOnly, jobject maxDbSize, jobject autoCheckpoint, jobject checkpointThreshold,
+    jobject throwOnWalReplayFailure, jobject enableChecksums, jobject enableMultiWrites,
+    jobject enableDefaultHashIndex) {
+    try {
+        auto systemConfig = lbug_default_system_config();
+        int64_t longValue = 0;
+        bool boolValue = false;
+        if (unboxLong(env, bufferPoolSize, longValue) && longValue != 0) {
+            systemConfig.buffer_pool_size = static_cast<uint64_t>(longValue);
+        }
+        if (unboxLong(env, maxNumThreads, longValue) && longValue != 0) {
+            systemConfig.max_num_threads = static_cast<uint64_t>(longValue);
+        }
+        if (unboxBoolean(env, enableCompression, boolValue)) {
+            systemConfig.enable_compression = boolValue;
+        }
+        if (unboxBoolean(env, readOnly, boolValue)) {
+            systemConfig.read_only = boolValue;
+        }
+        if (unboxLong(env, maxDbSize, longValue) && longValue != 0) {
+            auto unsignedMaxDbSize = static_cast<uint64_t>(longValue);
+            if ((unsignedMaxDbSize & (unsignedMaxDbSize - 1)) != 0) {
+                env->ThrowNew(J_C_Exception,
+                    "Buffer manager exception: The given max db size should be a power of 2.");
+                return 0;
+            }
+            systemConfig.max_db_size = unsignedMaxDbSize;
+        }
+        if (unboxBoolean(env, autoCheckpoint, boolValue)) {
+            systemConfig.auto_checkpoint = boolValue;
+        }
+        if (unboxLong(env, checkpointThreshold, longValue) && longValue >= 0) {
+            systemConfig.checkpoint_threshold = static_cast<uint64_t>(longValue);
+        }
+        if (unboxBoolean(env, throwOnWalReplayFailure, boolValue)) {
+            systemConfig.throw_on_wal_replay_failure = boolValue;
+        }
+        if (unboxBoolean(env, enableChecksums, boolValue)) {
+            systemConfig.enable_checksums = boolValue;
+        }
+        if (unboxBoolean(env, enableMultiWrites, boolValue)) {
+            systemConfig.enable_multi_writes = boolValue;
+        }
+        if (unboxBoolean(env, enableDefaultHashIndex, boolValue)) {
+            systemConfig.enable_default_hash_index = boolValue;
+        }
+        return initDatabase(env, databasePath, systemConfig);
+    } catch (const Exception& e) {
+        throwJNIException(env, e.what());
+    } catch (...) {
+        throwJNIException(env, "Unknown Error");
+    }
+    return 0;
 }
 
 JNIEXPORT void JNICALL Java_com_ladybugdb_Native_lbugDatabaseDestroy(JNIEnv* env, jclass,

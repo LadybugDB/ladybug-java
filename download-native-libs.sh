@@ -38,8 +38,11 @@ if [ -z "$RUN_ID" ]; then
       RUN_ID="$candidate_run_id"
       break
     fi
-  done < <(gh run list --repo "$REPOSITORY" --workflow "Build and Deploy" --status success \
-    --limit 20 --json databaseId --jq '.[].databaseId')
+  # Only take artifacts from successful main-branch builds. Feature-branch
+  # workflow_dispatch runs can publish artifacts with runner-local rpaths
+  # (e.g. a pixi env) that do not match the test runners.
+  done < <(gh run list --repo "$REPOSITORY" --workflow "Build and Deploy" --branch main \
+    --status success --limit 20 --json databaseId --jq '.[].databaseId')
 fi
 
 if [ -z "$RUN_ID" ]; then
