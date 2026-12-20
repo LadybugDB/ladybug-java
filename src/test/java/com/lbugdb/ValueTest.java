@@ -833,7 +833,7 @@ public class ValueTest extends TestBase {
         assertFalse(value.isNull());
 
         Instant stamp = value.getValue();
-        assertEquals(stamp.getNano(), 123456000L);
+        assertEquals(stamp.getNano(), 123456700L);
         assertTrue(value.clone().getValue().equals(value.getValue()));
         value.close();
         flatTuple.close();
